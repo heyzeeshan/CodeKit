@@ -40,6 +40,10 @@ Thumbs.db
 # AWS deployment files (if sensitive)
 .aws/
 
+# AWS credentials - NEVER commit these files
+config/aws-credentials.sh
+aws-credentials.sh
+
 # Temporary files
 *.tmp
 *.temp

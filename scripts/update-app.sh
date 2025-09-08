@@ -22,13 +22,35 @@
 echo "🔄 Quick update deployment for CodeKit..."
 
 # ========================================================================
+# LOAD AWS CREDENTIALS
+# ========================================================================
+# Load AWS credentials from secure configuration file
+SCRIPT_DIR="$(dirname "$0")"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CREDENTIALS_FILE="$PROJECT_ROOT/config/aws-credentials.sh"
+
+if [ ! -f "$CREDENTIALS_FILE" ]; then
+    echo "❌ Error: AWS credentials file not found!"
+    echo "Expected location: $CREDENTIALS_FILE"
+    echo ""
+    echo "🔧 Setup instructions:"
+    echo "1. Copy the template: cp config/aws-credentials.template.sh config/aws-credentials.sh"
+    echo "2. Edit config/aws-credentials.sh with your AWS values"
+    echo "3. Run this script again"
+    exit 1
+fi
+
+# Source the credentials file
+source "$CREDENTIALS_FILE"
+
+# ========================================================================
 # CONFIGURATION SECTION
 # ========================================================================
-# These values should match your AWS resources:
-# BUCKET_NAME: The S3 bucket where your website files are stored
-# CLOUDFRONT_ID: The CloudFront distribution ID for fast global delivery
-BUCKET_NAME="codekit-zeeshan"        # Your S3 bucket name
-CLOUDFRONT_ID="E3JH35478NVI2W"      # Your CloudFront distribution ID
+# AWS configuration is now loaded from aws-credentials.sh
+# The following variables are available:
+# - AWS_S3_BUCKET_NAME: Your S3 bucket name
+# - AWS_REGION: AWS region for your bucket
+# - AWS_CLOUDFRONT_DISTRIBUTION_ID: CloudFront distribution ID
 
 # ========================================================================
 # BUILD PHASE
@@ -65,11 +87,11 @@ echo "⬆️  Uploading changes to S3..."
 
 # Upload assets (CSS, JS, images) with long cache time (1 year = 31536000 seconds)
 # These files have unique hashes in their names, so we can cache them forever
-aws s3 sync ./dist s3://$BUCKET_NAME --delete --cache-control "public, max-age=31536000" --exclude "*.html"
+aws s3 sync ./dist s3://$AWS_S3_BUCKET_NAME --delete --cache-control "public, max-age=31536000" --exclude "*.html"
 
 # Upload HTML files with no cache (max-age=0) so users get updates immediately
 # HTML files don't have hashes, so we need users to always fetch the latest version
-aws s3 sync ./dist s3://$BUCKET_NAME --delete --cache-control "public, max-age=0, must-revalidate" --exclude "*" --include "*.html"
+aws s3 sync ./dist s3://$AWS_S3_BUCKET_NAME --delete --cache-control "public, max-age=0, must-revalidate" --exclude "*" --include "*.html"
 
 # Check if upload was successful
 if [ $? -ne 0 ]; then
@@ -89,12 +111,12 @@ echo "✅ Files uploaded successfully!"
 # CloudFront caches files globally for performance
 # When we update files, we need to tell CloudFront to clear its cache
 # This ensures users see the new version immediately instead of cached old version
-if [ ! -z "$CLOUDFRONT_ID" ]; then
+if [ ! -z "$AWS_CLOUDFRONT_DISTRIBUTION_ID" ]; then
     echo "🔄 Invalidating CloudFront cache for immediate updates..."
     
     # Create invalidation request for all files (/*) 
     # This tells CloudFront: "Clear your cache, fetch fresh files from S3"
-    INVALIDATION_ID=$(aws cloudfront create-invalidation --distribution-id $CLOUDFRONT_ID --paths "/*" --query 'Invalidation.Id' --output text)
+    INVALIDATION_ID=$(aws cloudfront create-invalidation --distribution-id $AWS_CLOUDFRONT_DISTRIBUTION_ID --paths "/*" --query 'Invalidation.Id' --output text)
     
     echo "✅ CloudFront invalidation started (ID: $INVALIDATION_ID)"
     echo "⏱️  Changes will be live globally within 1-5 minutes"

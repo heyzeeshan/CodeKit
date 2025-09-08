@@ -20,10 +20,35 @@
 # ========================================================================
 
 # ========================================================================
-# CONFIGURATION SECTION
+# LOAD AWS CREDENTIALS
 # ========================================================================
-BUCKET_NAME="codekit-zeeshan"        # Your S3 bucket name
-CLOUDFRONT_ID="E3JH35478NVI2W"      # Your CloudFront distribution ID
+# Load AWS credentials from secure configuration file
+SCRIPT_DIR="$(dirname "$0")"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CREDENTIALS_FILE="$PROJECT_ROOT/config/aws-credentials.sh"
+
+if [ ! -f "$CREDENTIALS_FILE" ]; then
+    echo "❌ Error: AWS credentials file not found!"
+    echo "Expected location: $CREDENTIALS_FILE"
+    echo ""
+    echo "🔧 Setup instructions:"
+    echo "1. Copy the template: cp config/aws-credentials.template.sh config/aws-credentials.sh"
+    echo "2. Edit config/aws-credentials.sh with your AWS values"
+    echo "3. Run this script again"
+    exit 1
+fi
+
+# Source the credentials file
+source "$CREDENTIALS_FILE"
+
+# ========================================================================
+# CONFIGURATION - LOADED FROM CREDENTIALS FILE
+# ========================================================================
+# AWS configuration is now loaded from aws-credentials.sh
+# The following variables are available:
+# - AWS_S3_BUCKET_NAME: Your S3 bucket name
+# - AWS_REGION: AWS region for your bucket
+# - AWS_CLOUDFRONT_DISTRIBUTION_ID: CloudFront distribution ID
 
 # ========================================================================
 # HELP FUNCTION
@@ -81,12 +106,12 @@ deploy_app() {
     
     # Upload assets (JS, CSS, images) with long cache time (1 year)
     # These files have unique hashes, so they can be cached indefinitely
-    aws s3 sync ./dist s3://$BUCKET_NAME --delete \
+    aws s3 sync ./dist s3://$AWS_S3_BUCKET_NAME --delete \
         --cache-control "public, max-age=31536000" --exclude "*.html"
     
     # Upload HTML files with no cache (always fetch fresh)
     # HTML files need to be fresh so users get the latest app version
-    aws s3 sync ./dist s3://$BUCKET_NAME --delete \
+    aws s3 sync ./dist s3://$AWS_S3_BUCKET_NAME --delete \
         --cache-control "public, max-age=0, must-revalidate" --exclude "*" --include "*.html"
     
     if [ $? -ne 0 ]; then
@@ -104,12 +129,12 @@ deploy_app() {
 # Tells CloudFront to clear its cache so users see updated content immediately
 # Without this, users might see old cached versions for hours
 invalidate_cache() {
-    if [ ! -z "$CLOUDFRONT_ID" ]; then
+    if [ ! -z "$AWS_CLOUDFRONT_DISTRIBUTION_ID" ]; then
         echo "🔄 Invalidating CloudFront cache..."
         
         # Request CloudFront to clear cache for all files (/*) 
         INVALIDATION_ID=$(aws cloudfront create-invalidation \
-            --distribution-id $CLOUDFRONT_ID \
+            --distribution-id $AWS_CLOUDFRONT_DISTRIBUTION_ID \
             --paths "/*" \
             --query 'Invalidation.Id' \
             --output text)
@@ -158,20 +183,20 @@ check_status() {
     # Check S3 bucket contents and size
     echo "🪣 S3 Bucket Status:"
     echo "   Checking bucket contents and total size..."
-    aws s3 ls s3://$BUCKET_NAME --summarize | tail -2
+    aws s3 ls s3://$AWS_S3_BUCKET_NAME --summarize | tail -2
     
     # Check CloudFront distribution status
-    if [ ! -z "$CLOUDFRONT_ID" ]; then
+    if [ ! -z "$AWS_CLOUDFRONT_DISTRIBUTION_ID" ]; then
         echo ""
         echo "☁️  CloudFront Distribution Status:"
         echo "   Current distribution state:"
-        aws cloudfront get-distribution --id $CLOUDFRONT_ID \
+        aws cloudfront get-distribution --id $AWS_CLOUDFRONT_DISTRIBUTION_ID \
             --query 'Distribution.Status' --output text
         
         echo ""
         echo "🔄 Recent Cache Invalidations:"
         echo "   Last 3 invalidation requests:"
-        aws cloudfront list-invalidations --distribution-id $CLOUDFRONT_ID \
+        aws cloudfront list-invalidations --distribution-id $AWS_CLOUDFRONT_DISTRIBUTION_ID \
             --query 'InvalidationList.Items[0:3].[Id,Status,CreateTime]' \
             --output table
     else
